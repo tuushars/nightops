@@ -1,0 +1,43 @@
+name: Demo validation
+on:
+  push:
+    branches: [main, 'nightops/**']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm test
+      - run: npm run lint
+  sonar:
+    # Independent: a deliberately lint-failing seed still needs a baseline analysis.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate analysis coordinates
+        env:
+          PROJECT: ${{ vars.SONAR_PROJECT_KEY }}
+          ORG: ${{ vars.SONAR_ORGANIZATION }}
+        run: |
+          [[ $PROJECT =~ ^[a-zA-Z0-9_.:-]+$ && $ORG =~ ^[a-zA-Z0-9_-]+$ ]] || exit 1
+          [[ $GITHUB_REF_NAME == main || $GITHUB_REF_NAME =~ ^nightops/[a-f0-9]{32}$ ]] || exit 1
+      - uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >-
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.branch.name=${{ github.ref_name }}
+            -Dsonar.scm.revision=${{ github.sha }}
+            -Dsonar.sources=src
+            -Dsonar.qualitygate.wait=true

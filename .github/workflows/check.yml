@@ -1,0 +1,48 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+  sonar:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate SonarQube Cloud configuration
+        shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          PROJECT: ${{ vars.SONAR_PROJECT_KEY }}
+          ORG: ${{ vars.SONAR_ORGANIZATION }}
+        run: |
+          : "${SONAR_TOKEN:?Missing SONAR_TOKEN secret}"
+          [[ $PROJECT =~ ^[[:alnum:]_.:-]+$ ]] || { echo 'Missing or invalid SONAR_PROJECT_KEY variable'; exit 1; }
+          [[ $ORG =~ ^[[:alnum:]_-]+$ ]] || { echo 'Missing or invalid SONAR_ORGANIZATION variable'; exit 1; }
+      - name: Scan and wait for quality gate
+        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >-
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}

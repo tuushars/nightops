@@ -1,0 +1,21 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { repairBytes } from './repair-local.ts';
+test('disposable target has no remote; behavior tests and lint distinguish the single permitted edit',async t=>{
+  const tmp=await mkdtemp(join(tmpdir(),'nightops-demo-test-'));t.after(()=>rm(tmp,{recursive:true,force:true}));
+  const dest=join(tmp,'new'),cwd=join(dest,'target');
+  const prepare=()=>spawnSync(process.execPath,[fileURLToPath(new URL('./setup/disposable-demo.ts',import.meta.url)),'--prepare-only',dest]);
+  assert.equal(prepare().status,0);assert.notEqual(prepare().status,0);
+  const remote=spawnSync('git',['remote'],{cwd,encoding:'utf8'});assert.equal(remote.status,0);assert.equal(remote.stdout,'');
+  const check=(mode:string)=>spawnSync(process.execPath,['check.js',mode],{cwd});
+  assert.equal(check('test').status,0);assert.equal(check('lint').status,1);
+  const source=join(cwd,'src/value.js'),bytes=await readFile(source);
+  await writeFile(source,repairBytes(bytes,3,bytes.toString().split('\n')[2].slice(0,-1)));
+  assert.equal(check('test').status,0);assert.equal(check('lint').status,0);
+  const ci=await readFile(join(cwd,'.github/workflows/check.yml'),'utf8');assert.match(ci,/nightops\/\*\*/);assert.match(ci,/sonar\.scm\.revision=/);
+});

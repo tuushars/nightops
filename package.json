@@ -1,0 +1,23 @@
+{
+  "name": "night-shift-hackathon",
+  "version": "1.0.0",
+  "description": "",
+  "main": "cli.ts",
+  "scripts": {
+    "overnight": "node --env-file-if-exists=.env overnight-cli.ts",
+    "repair": "node --env-file-if-exists=.env repair-cli.ts",
+    "start": "node --env-file-if-exists=.env cli.ts",
+    "test": "node --test *.test.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.18.0" },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.5.0",
+    "@future-agi/omega-memory": "^1.5.0",
+    "@future-agi/omega-sdk": "^1.5.0"
+  }
+}

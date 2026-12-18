@@ -1,0 +1,11 @@
+[provider_profiles.demo]
+service = "ollama"
+base_url = "http://nightops-model:11434/api"
+
+[model_profiles.demo]
+provider_profile = "demo"
+base_model = "replace-with-served-model-id"
+
+[roles]
+build = "demo"
+selection_version = 1

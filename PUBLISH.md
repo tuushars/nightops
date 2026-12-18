@@ -1,0 +1,16 @@
+# Publishing to an owned GitHub demo repository
+
+Publication is for an explicitly owner-approved, disposable GitHub.com target. A token's ability to push is **not** proof of ownership: the invoking CLI must obtain owner approval before these functions are used. Never target a production repository.
+
+- Set `NIGHTOPS_GITHUB_REPO=OWNER/REPOSITORY` (canonical spelling), `NIGHTOPS_BASE_BRANCH` to the repository's current default branch, and `GH_TOKEN` via secret storage. Use an expiring, single-repository token with metadata read, contents read/write, and pull requests read/write. The identity must be able to inspect active branch rules. Never grant protection/ruleset bypass or configure this identity to bypass classic protection. The repair worker must not receive this token.
+- Use a trusted, full local Git checkout with exactly one fetch and push URL for `origin`, both `https://github.com/OWNER/REPOSITORY.git`. SSH, mirrors, credential-bearing URLs, alternate push targets, enterprise hosts, and shortened URL forms are unsupported. POSIX Git and `/bin/sh` are required. Set no conflicting global URL rewrites.
+- Reserve `nightops/<32 lowercase hex>` exclusively for this publisher. Do not let others reuse, mutate or delete those heads. Do not use classic wildcard protections or rulesets covering this namespace. Keep normal protections on the base. GitHub's active-rules endpoint covers rulesets, not all classic settings; non-bypass server enforcement and the namespace restriction are necessary. API access and network failures defer publication, not authorize it.
+- The caller pins the approved base SHA, runs preflight and builds/verifies against that base, stages only the selected local commit, then requests a draft only after verification. Re-run preflight before publication if base freshness matters; separate reads and writes do not lock GitHub refs. Use one active invocation per run ID.
+
+The CLI must pass `stage(env, targetCheckout, branch, repairSha, repairClone, approvedBaseSha)`. The target checkout supplies the validated origin; the isolated repair clone supplies the Git objects and needs no origin. The repair commit must have exactly one direct parent, the approved base SHA. Keep the clone available until staging completes, including on resume.
+
+Staging pushes an immutable object ID, never a working-tree branch, and does not force-push. A new private temporary bare repository isolates the network operation from checkout hooks, credentials and push configuration. A creation-only pre-push hook rejects an already-present ref. Resume adopts only a matching unprotected head; a different SHA requires human intervention. Staging leaves its review branch in place on later failure.
+
+PR lookup includes closed and merged PRs. Only one matching open draft with the expected source repository, SHA, branch and base is accepted. A conflicting historical PR, changed branch, inaccessible history or unusable response fails closed. A lost creation response triggers a lookup, not an immediate second creation. No merge, reopening, review-state changes, deletion or cleanup of remote resources occurs. A maintainer should inspect conflicts rather than retrying under a fresh ID to evade them.
+
+Run `node --test publish.test.ts` for offline fixtures; the tests require Git but no token or GitHub access.
