@@ -1,6 +1,17 @@
 # NightOps
 
-NightOps scans an owned, disposable SonarQube Cloud project and writes a morning triage report. **Phase 1 is read-only.** Dry-run means real API reads and local checkpoints, not simulated issues. A candidate is not a verified fix.
+NightOps is an overnight tech-debt crew: Omega schedules and checkpoints triage, Tirion proposes a narrowly scoped repair, isolated tests validate it, and SonarQube Cloud verifies the exact repaired commit before the system opens a human-review draft PR. It never auto-merges. Dry-runs use real API reads and local checkpoints; a candidate is not a verified fix.
+
+## Live hackathon demonstration
+
+| Evidence | Observed result |
+| --- | --- |
+| [Six-hour overnight scan](evidence/overnight-events.jsonl) | 24 scheduled slots, 23 completed, 1 failed, 0 missed; one unique issue found. Read-only mode, no repair during this run. |
+| [Tirion repair and Omega recovery](evidence/repair-events.jsonl) | `return NaN;` → `return Number.NaN;`; Docker test and lint passed. Initial branch verification was blocked by the subscription and branch type; recovery reused the saved repair without another model call. |
+| [SonarQube verified draft PR](https://github.com/tuushars/nightops-demo/pull/1) | Exact branch issue fixed, quality gate OK, [GitHub checks green](https://github.com/tuushars/nightops-demo/actions/runs/50450687962). Pending human review, not merged. |
+| [Live crash recovery](evidence/crash-events.jsonl) | A real read-only Sonar scan completed its durable checkpoint; a deliberate SIGKILL at that boundary interrupted the scheduler. Restart recovered the same cycle with zero repeat API scans. This was a separate, short run. |
+
+[Structured evidence](evidence/summary.json) includes UTC timestamps, counts, commit and analysis identifiers. Event logs are selected public-safe exports, not the private Omega journals. The six-hour scan, repair and live crash demonstration are separate runs. The repair used a SonarQube Cloud Team trial with the disposable repair branch configured as long-lived.
 
 ## First run
 
@@ -52,6 +63,8 @@ With Node.js 22.18+ and Git, `node setup/disposable-demo.ts --prepare-only` crea
 
 **This command writes to GitHub.** Use only an explicitly approved, owned disposable target. Before enabling it, complete [worker and validation setup](LOCAL-REPAIR.md), [target CI and issue identity requirements](SONAR-VERIFY.md), and [publication setup](PUBLISH.md). CI on the target must analyze branch **pushes**; the workflow for NightOps itself is not sufficient. If the provider cannot prove that the original issue was fixed on that branch, the verifier refuses the PR even with a green gate.
 
+Docker is the default for model inference. The [opt-in macOS ChatGPT backend](LOCAL-REPAIR.md#macos-chatgpt-inference-for-the-approved-demo) is pinned to an approved disposable measurement demo and still uses Docker for test and lint validation.
+
 Set `NIGHTOPS_TARGET_DIR` to a separate trusted clone outside this checkout, `NIGHTOPS_BASE_BRANCH` to its default branch, and the variables in the three guides. In a private deployment with one persistent state directory, invoke:
 
 ```sh
@@ -62,4 +75,10 @@ Use actual identifiers, not the placeholder words. The approval names both servi
 
 Restart with the same arguments and the original `runs/repair/` state. Omega reuses completed checkpoints; an in-flight claim may need to expire. Terminal failures defer the issue rather than running a model again. A new label refreshes the scan, not the per-issue budget. Local clones, journals, UTC transition logs and the JSON report are private. Replayed results describe the original publication, not the current review status. Do not delete state to bypass a refusal. A maintainer must reconcile ambiguous work before cleanup.
 
-`npm test` uses mocked external services and worker responses; process-interruption tests kill real child processes, not a live maintenance run. No live main-branch quality gate, repair, PR or qualifying run is claimed. Tirion and its coding subagents implemented this phase; ChatGPT supplied the initial brief. MIT licensed.
+### Recover a failed seed verification
+
+For an existing run with a successful repair checkpoint and a **failed** seed checkpoint, add `--resume-seed ISSUE_ID` to the original approved-target command. Keep the original run label, repository, Sonar project, base branch and full SHA. Recovery does not scan again, run the worker, recreate the seed branch, or edit the old checkpoints. It requires the existing generated branch to be unprotected and still point at the approved base SHA, then verifies the original issue has exactly one corresponding open issue on that branch at the pinned base. It saves the branch-specific key for verification after the repair. Only after that check can the saved repair commit be staged. The usual exact-commit Sonar issue verification, quality gate, and draft-only publication checks still apply.
+
+The recovery attempt has its own journal and report. If interrupted, rerun the same command; successful steps are reused. A terminal failure is not reset by relabeling or by rerunning the command. Review the recovery report and event log rather than deleting journals. The command can push the saved commit and open a **draft** PR; run it only for the approved target.
+
+`npm test` uses mocked external services and worker responses; process-interruption tests kill real child processes, not a live maintenance run. These tests are separate from the live evidence linked above. Tirion implemented the core maintenance features; ChatGPT assisted with orchestration setup, verification and evidence documentation. MIT licensed.

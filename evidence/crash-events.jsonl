@@ -1,0 +1,6 @@
+{"seq":1,"at":"2026-12-19T05:49:35.252Z","event":"scheduler-online","slot":null}
+{"seq":2,"at":"2026-12-19T05:49:35.253Z","event":"cycle-started","slot":0}
+{"seq":3,"at":"2026-12-19T05:49:44.623Z","event":"scheduler-online","slot":null}
+{"seq":4,"at":"2026-12-19T05:49:44.623Z","event":"cycle-resumed","slot":0}
+{"seq":5,"at":"2026-12-19T05:49:44.629Z","event":"cycle-completed","slot":0}
+{"seq":6,"at":"2026-12-19T05:49:50.255Z","event":"schedule-closed","slot":null}

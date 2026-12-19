@@ -1,0 +1,53 @@
+{
+  "overnight": {
+    "id": "f8f772751103ffebdc8114cd9032f70e485a6caeeafef44f1851204028881fdf",
+    "startedAt": "2026-12-18T17:03:03.773Z",
+    "deadline": "2026-12-18T23:03:03.773Z",
+    "closedAt": "2026-12-18T23:03:03.779Z",
+    "elapsedMs": 21600006,
+    "mode": "dry-run",
+    "intervalSeconds": 900,
+    "scheduledCycles": 24,
+    "completedCycles": 23,
+    "failedCycles": 1,
+    "missedSlots": 0,
+    "uniqueIssues": 1,
+    "verifiedFixes": 0
+  },
+  "repair": {
+    "mode": "repair",
+    "runId": "4a1d8e6fe50bfdac4de63a2157e5ba0779df1cacb0be6fcad7cfd1bea81d0a57",
+    "baseSha": "60090412d4a5e700864cdd02c6ca39f446a3b100",
+    "started": "2026-12-19T05:46:44.778Z",
+    "finished": "2026-12-19T05:47:52.039Z",
+    "durationMs": 67261,
+    "decisions": [
+      {
+        "issueId": "AaKMqxpAmly3cZBwu0hd",
+        "status": "pending-review",
+        "branch": "nightops/af93b0e36460c8e6e523de3b7458952d",
+        "commit": "f85262f2b1ddbc9332e9f99c6815c33e35492064",
+        "branchIssueId": "AaKM0LAPIXkwCoZ4amkL",
+        "baselineAnalysisId": "75ff7579-4b69-4cca-aeec-dc5cd21364b7",
+        "analysisId": "a9ad546f-73cd-4120-9ea1-859a3f908728",
+        "url": "https://github.com/tuushars/nightops-demo/pull/1"
+      }
+    ],
+    "qualityGate": "OK",
+    "githubChecks": "success",
+    "githubRun": "https://github.com/tuushars/nightops-demo/actions/runs/50450687962"
+  },
+  "crash": {
+    "startedAt": "2026-12-19T05:49:34.661Z",
+    "interruptedAt": "2026-12-19T05:49:44.622Z",
+    "completedAt": "2026-12-19T05:49:50.258Z",
+    "intentionalSignal": "SIGKILL",
+    "interruptionPoint": "after successful real Sonar scan checkpoint, before report",
+    "resumedApiScans": 0,
+    "schedulerStarts": 2,
+    "recoveredCycles": 1,
+    "failedCycles": 0,
+    "missedSlots": 0,
+    "id": "f7edc1069041395f8b8a16bde3a3fee9289b33bf35b20e946afed86169552060"
+  }
+}

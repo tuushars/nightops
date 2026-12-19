@@ -46,6 +46,11 @@ export async function preflight(e: Env, dir: string, baseSha: string): Promise<v
   if (await git(dir,['cat-file','-t',baseSha]) !== 'commit' || (await api(e,`/branches/${encodeURIComponent(config(e).base)}`)).commit?.sha !== baseSha) fail();
 }
 const remote = (e: Env, branch: string) => api(e,`/branches/${encodeURIComponent(branch)}`,undefined,true);
+export async function requireSeedHead(e: Env, branch: string, baseSha: string): Promise<void> {
+  identity(e,branch,baseSha);
+  const existing=await remote(e,branch);
+  if(existing?.name!==branch || existing.protected!==false || existing.commit?.sha!==baseSha) fail();
+}
 export async function stage(e: Env, dir: string, branch: string, sha: string, objectRepo: string = dir, expectedBaseSha?: string): Promise<void> {
   const {url} = identity(e,branch,sha);
   await target(e,dir);

@@ -62,6 +62,27 @@ This only accepts the bundled measurement fixture, never a target path, and neve
 
 On success, the same planner and exact reply validator as the production worker produce a `host-preview/` copy under the printed disposable directory; the demo runs the bundled behavior tests and lint locally on that copy. Compare `target/src/measurement.js` and `host-preview/src/measurement.js` in that directory with `diff -u`. No repair commit, Sonar or GitHub call is made. An unavailable model, CLI/sandbox refusal, or invalid response fails; there is no fallback. Remove only the printed directory when done.
 
+### macOS: ChatGPT inference for the approved demo
+
+The normal `repair` command can opt into native Tirion **for model inference only**, and only for `javascript:S7773` in `src/measurement.js` on the explicitly approved disposable repository, Sonar project and base commit. The Docker model worker remains the default. The host backend does not need Ollama, `NIGHTOPS_TIRION_IMAGE` or `NIGHTOPS_MODEL_NETWORK`, but **still requires the local Docker daemon and a locally loaded digest-pinned `NIGHTOPS_CHECK_IMAGE`**. It checks that the image is present before inference and runs both validation commands in the same read-only, network-disabled containers as the default backend.
+
+Keep the regular GitHub, target clone, and Sonar configuration from [the README](README.md#running-the-repair-engine). In the operator's terminal, with the actual approved identifiers and supported ChatGPT model ID:
+
+```sh
+export NIGHTOPS_MODEL_WORKER=macos-chatgpt
+export NIGHTOPS_HOST_TIRION_BIN="$(command -v tirion)"
+export NIGHTOPS_HOST_APPROVED_TARGET="$NIGHTOPS_GITHUB_REPO $SONAR_PROJECT_KEY $APPROVED_BASE_SHA"
+export NIGHTOPS_CHATGPT_MODEL='<model-id-on-your-ChatGPT-plan>'
+export NIGHTOPS_CHATGPT_ACCOUNT_ID='<saved-ChatGPT-account-id>'
+npm run repair -- --approved-target "$NIGHTOPS_GITHUB_REPO" "$SONAR_PROJECT_KEY" "$APPROVED_BASE_SHA" demo-01
+```
+
+Use the `id` from the saved **ChatGPT** provider's `authentication.primary` (`source = "oauth"`, `scope = "user"`), not the provider profile name, token, or email address. Set `NIGHTOPS_CHATGPT_TIRION_HOME` to the original absolute Tirion home only if it is not `~/.tirion`. Alternatively, unset `NIGHTOPS_CHATGPT_ACCOUNT_ID` and point `NIGHTOPS_CHATGPT_AUTH_FILE` at an existing private, absolute Codex CLI ChatGPT login file. Set exactly one source. Do not copy, export, paste or commit token contents. The launcher creates a fresh configuration for `openai_codex` using the selected account reference, not the existing provider profile's settings or fallback routes. Tirion reads the saved session itself; an expired or inaccessible login fails closed. A native saved account may be refreshed by Tirion in the original account store.
+
+The native process starts from an empty temporary workspace outside the checkout, with a fresh HOME and Tirion home. It rejects inherited Git or shared Tirion settings, disables hooks, configures no MCP servers or plugins, and receives no GitHub/Sonar tokens or inherited provider variables. It gets the same fixed synthetic prompt as Docker and denies all agent tools and subagents. `--shell-sandbox required` is defense in depth for shell execution, **not** whole-process confinement: only use a trusted installed Tirion binary on a trusted Mac. Output must match the authorized JSON string exactly; no fallback runs on host failure. This is separate from the Ollama-powered fixture-only preview above.
+
+The `repair` command can stage a seed and patch and open a draft **only through the existing branch baseline, exact-commit Sonar verification and quality gate**. It never merges. Unset `NIGHTOPS_MODEL_WORKER` to return to the default Docker model worker.
+
 ## Exactly what runs
 
 The worker uses `--mode build --access manual --shell-sandbox external --prompt-permission-mode fail-on-ask --deny-tool '*' --no-subagents --no-memory-auto-save --in-process --ephemeral --max-model-requests 1 --max-output-tokens 512 --timeout 90 --format text --prompt <fixed task and synthetic line>`. External isolation is furnished by Docker, not optional best-effort confinement. **No repository mount, source bytes, issue text, filename or credential goes to Tirion.** For S1116 the prompt presents `statement();;` or `;` and accepts only the JSON string `"statement();"` or `""`, respectively. For S7773 it presents `return NaN;` and accepts only the JSON string `"return Number.NaN;"`. The controller validates the response and applies its preplanned edit, never writes model output directly. Unsupported source or line shapes, invalid UTF-8, oversized sources and wrong answers defer. There is no fallback that silently generates a commit without the model.

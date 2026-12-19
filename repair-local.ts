@@ -6,6 +6,7 @@ import {mkdir, realpath, lstat, open, chmod} from 'node:fs/promises';
 import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import ts from 'typescript';
 import {repairKind,type Decision} from './sonar.ts';
+import {runHostTirion,selectHostTirion,type ApprovedTarget,type HostProcess} from './host-tirion.ts';
 
 const exec = promisify(execFile);
 const clean = {PATH:'/usr/local/bin:/usr/bin:/bin', HOME:'/nonexistent', LANG:'C', GIT_CONFIG_NOSYSTEM:'1', GIT_CONFIG_GLOBAL:'/dev/null', GIT_TERMINAL_PROMPT:'0'};
@@ -134,24 +135,28 @@ export function checkFixedReply(reply:string,expected:string) {
   if(answer!==expected) throw Error('Invalid worker response');
 }
 
-export async function repairLocal(repo:string, baseSha:string, branch:string, issue:Decision,stateDir:string,env:NodeJS.ProcessEnv):Promise<{sha:string,worktree:string}> {
-  return runLocal(repo,baseSha,branch,issue,stateDir,env,cmd);
+export async function repairLocal(repo:string, baseSha:string, branch:string, issue:Decision,stateDir:string,env:NodeJS.ProcessEnv,target?:ApprovedTarget):Promise<{sha:string,worktree:string}> {
+  return runLocal(repo,baseSha,branch,issue,stateDir,env,cmd,{target});
 }
-// Explicit test seam: production caller cannot override the Docker runner through env.
-export async function runLocal(repo:string, baseSha:string, branch:string, issue:Decision,stateDir:string,env:NodeJS.ProcessEnv,dockerCommand:typeof cmd) {
+// Explicit test seams: production callers cannot replace either process runner through env.
+export async function runLocal(repo:string, baseSha:string, branch:string, issue:Decision,stateDir:string,env:NodeJS.ProcessEnv,dockerCommand:typeof cmd,
+  options:{target?:ApprovedTarget;platform?:NodeJS.Platform;hostProcess?:HostProcess}={}) {
   const {path,line}=issue;
   const kind=path && repairKind(issue.rule,path);
   if(!/^[a-f0-9]{40}$/.test(baseSha)|| !/^nightops\/[a-f0-9]{32}$/.test(branch)||/[\r\n]/.test(branch+baseSha+(path??''))||issue.decision!=='candidate'||!path||!/^src\/(?:[\w-]+\/)*[\w-]+\.(js|ts)$/.test(path)||/auth|secur|crypt|secret|token|passw|payment|billing|migrat|deploy|config|vendor|generated|script|test|admin|permission|session|credential|policy|signing/i.test(path)||line===null||!Number.isSafeInteger(line)||line<1||!kind) throw Error('Invalid local repair target');
+  const host=selectHostTirion(env,options.target,options.platform);
+  if(host && (options.target?.sha!==baseSha || path!=='src/measurement.js' || issue.rule!=='javascript:S7773')) throw Error('Host Tirion only supports the approved S7773 measurement fixture');
   const worker=env.NIGHTOPS_TIRION_IMAGE, checks=env.NIGHTOPS_CHECK_IMAGE, network=env.NIGHTOPS_MODEL_NETWORK;
-  for(const image of [worker,checks]) if(!image||!/^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/.test(image)) throw Error('Digest-pinned sandbox images required');
-  if(!network||!/^nightops-model-[a-z0-9-]+$/.test(network)) throw Error('Dedicated internal model network required');
+  for(const image of host?[checks]:[worker,checks]) if(!image||!/^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/.test(image)) throw Error('Digest-pinned sandbox images required');
+  if(!host && (!network||!/^nightops-model-[a-z0-9-]+$/.test(network))) throw Error('Dedicated internal model network required');
   const {source,state}=await prepareRepairState(repo,stateDir);
   const root=child(state,'repair-'+createHash('sha256').update(JSON.stringify([source,branch])).digest('hex'));
   await mkdir(root,{mode:0o700}); // Atomic, never adopt or retry an ambiguous prior invocation.
   await directory(root);
   const worktree=child(root,'checkout'), snapshot=child(root,'snapshot');
   const docker=(args:string[],ms?:number)=>dockerCommand('docker',args,root,ms);
-  if((await docker(['network','inspect','--format','{{.Internal}}',network])).trim()!=='true') throw Error('Model network is not internal');
+  if(host) await docker(['image','inspect',checks!]);
+  else if((await docker(['network','inspect','--format','{{.Internal}}',network!])).trim()!=='true') throw Error('Model network is not internal');
   await directory(root);
   // Reserve the clone destination ourselves instead of letting Git use an existing path.
   await mkdir(worktree,{mode:0o700});
@@ -174,7 +179,9 @@ export async function runLocal(repo:string, baseSha:string, branch:string, issue
     try {return await docker(['run','--name',name,'--rm','--pull=never','--network',net,'--read-only','--cap-drop=ALL','--security-opt=no-new-privileges','--user=65534:65534','--pids-limit=96','--cpus=1','--memory=512m','--tmpfs','/tmp:rw,nosuid,nodev,size=128m,mode=1777','-e','HOME=/tmp',...(mount?['--mount',`type=bind,src=${snapshot},dst=/project,readonly`,'-w','/project']:['-w','/tmp']), '--entrypoint','timeout',image,'--kill-after=5','110',...args],120000);}
     finally {await docker(['rm','-f',name]).catch(()=>{});}
   }
-  const reply=await sandbox(worker!,network,['tirion',...fixedPromptArgs(plan.prompt)]);
+  const reply=host
+    ? await runHostTirion(host,fixedPromptArgs(plan.prompt,'required'),[source,state],options.hostProcess)
+    : await sandbox(worker!,network!,['tirion',...fixedPromptArgs(plan.prompt)]);
   checkFixedReply(reply,plan.expected);
   const {fixed}=plan;
   // Revalidate after inference; do not follow a changed leaf or parent.

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { preflight, stage, draft } from './publish.ts';
+import { preflight, requireSeedHead, stage, draft } from './publish.ts';
 
 const repo='owner/demo', branch='nightops/'+'a'.repeat(32), sha='1'.repeat(40);
 const env={NIGHTOPS_GITHUB_REPO:repo,NIGHTOPS_BASE_BRANCH:'main',GH_TOKEN:'test'};
@@ -48,6 +48,12 @@ test('stage reads a direct child of the approved base from an originless repair 
   // Deleted seed, unrelated head and new protection all block an update before push.
   for(let n=0;n<3;n++) await assert.rejects(stage(env,dir,branch,repair,clone,base));
   assert.equal(calls.length,10);
+});
+test('seed recovery only reads the existing branch and rejects deleted, changed or protected refs',async t=>{
+  const calls=mock(t,head,null,{...head,commit:{sha:'2'.repeat(40)}},{...head,protected:true},{...head,name:'other'});
+  await requireSeedHead(env,branch,sha);
+  for(let i=0;i<4;i++) await assert.rejects(requireSeedHead(env,branch,sha),/GitHub publication checks failed/);
+  assert.deepEqual(calls.map(c=>[c.method,new URL(c.url).pathname]),Array(5).fill(['GET',`/repos/${repo}/branches/${encodeURIComponent(branch)}`]));
 });
 test('draft reconciles ambiguous creation and never resubmits',async t=>{
   const calls=mock(t,head,[],new Error(),[pr]);
