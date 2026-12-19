@@ -1,10 +1,10 @@
 import { pathToFileURL } from 'node:url';
 import { resolve, relative, isAbsolute } from 'node:path';
-import { realpath, mkdir } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { operate } from './engine.ts';
 import { scan } from './sonar.ts';
 import { pinnedScan } from './baseline.ts';
-import { repairLocal } from './repair-local.ts';
+import { prepareRepairState, repairLocal } from './repair-local.ts';
 import { verifySonar, verifyBranchBaseline } from './verify-sonar.ts';
 import { preflight, stage, draft } from './publish.ts';
 
@@ -16,7 +16,7 @@ if (!repository || repository!==env.NIGHTOPS_GITHUB_REPO || !project || project!
   const repo=await realpath(env.NIGHTOPS_TARGET_DIR), home=await realpath('.');
   const inside=(parent:string,child:string)=>{const p=relative(parent,child);return !p || (!p.startsWith('..')&&!isAbsolute(p));};
   if(inside(repo,home)||inside(home,repo))throw Error();
-  const dir=resolve('runs/repair');await mkdir(dir,{recursive:true,mode:0o700});
+  const {state:dir}=await prepareRepairState(repo,resolve(home,'runs/repair'));
   const base=env.NIGHTOPS_BASE_BRANCH;
   const report=await operate(dir,label,{repository,project,sha,base},{
     preflight:()=>preflight(env,repo,sha),scan:()=>pinnedScan(env,base,sha,()=>scan(env)),

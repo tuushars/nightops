@@ -40,6 +40,11 @@ for (const [label,record,ok] of [
   if(ok) assert.deepEqual(await pending,{analysisId:'analysis'});else await assert.rejects(pending);
   assert.equal(reads,ok?3:2);
 });
+test('malformed analysis timestamp is rejected before consulting the gate',async t=>{
+  const fetch=t.mock.method(globalThis,'fetch',async()=>Response.json({analyses:[{...analysis.analyses[0],date:null}]}));
+  await assert.rejects(verifySonar(env,branch,sha,issue),/Invalid analysis record/);
+  assert.equal(fetch.mock.callCount(),1);
+});
 test('polls stale revision without consulting a gate, then times out',async t=>{
   let now=100000; t.mock.method(Date,'now',()=>now); let reads=0;
   t.mock.method(globalThis,'fetch',async (url:URL)=>{assert.equal(url.pathname,'/api/project_analyses/search'); reads++; now+=300000; return Response.json({analyses:[{...analysis.analyses[0],revision:'b'.repeat(40)}]});});

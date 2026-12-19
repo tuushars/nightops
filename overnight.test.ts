@@ -15,6 +15,19 @@ test('simulated six-hour window, no boundary scan, stable replay and distinct cy
   assert.deepEqual(await overnight(root,fixture,async()=>assert.fail(),clock),report);
   await assert.rejects(overnight(root,{...fixture,interval:60},async()=>[],clock),/changed/);
 });
+test('omitting the clock uses wall time for the schedule and report',async t=>{
+  const root=await temp(t);
+  let now=123000;
+  t.mock.method(Date,'now',()=>now);
+  const report=await overnight(root,{...fixture,duration:1,interval:1},async()=>{
+    now+=1000;
+    return {issues:[]};
+  });
+  assert.equal(report.startedAt,new Date(123000).toISOString());
+  assert.equal(report.closedAt,new Date(124000).toISOString());
+  assert.equal(report.elapsedMs,1000);
+  assert.equal(report.cycles.length,1);
+});
 test('long failed scan records failure, skips stale ticks and never logs provider diagnostic',async t=>{
   const root=await temp(t), clock=fake();let n=0;
   const r=await overnight(root,{...fixture,duration:4,interval:1},async()=>{if(!n++){await clock.wait(2500);throw Error('private-diagnostic');}return {issues:[]};},clock);

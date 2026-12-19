@@ -3,7 +3,7 @@ import type { Decision } from './sonar.ts';
 const host = 'https://sonarcloud.io';
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v) && !/\s/.test(v);
-const instant = (v: unknown) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)$/.test(v) ? Date.parse(v) : NaN;
+const instant = (v: unknown) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)$/.test(v) ? Date.parse(v) : Number.NaN;
 
 export const verifySonar = (env:NodeJS.ProcessEnv, branch:string, sha:string, issue:Decision) => inspect(env,branch,sha,issue,'fixed');
 export const verifyBranchBaseline = (env:NodeJS.ProcessEnv, branch:string, sha:string, issue:Decision) => inspect(env,branch,sha,issue,'open');

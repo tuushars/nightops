@@ -1,8 +1,9 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdir, realpath, lstat, readFile, writeFile, chmod} from 'node:fs/promises';
-import {isAbsolute, join, relative} from 'node:path';
+import {constants} from 'node:fs';
+import {mkdir, realpath, lstat, open, chmod} from 'node:fs/promises';
+import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import type {Decision} from './sonar.ts';
 
 const exec = promisify(execFile);
@@ -12,7 +13,57 @@ async function cmd(bin:string,args:string[],cwd:string,timeout=30000) {
   catch {throw Error(`${bin} operation failed or exceeded budget`);}
 }
 const git=(cwd:string,...args:string[])=>cmd('git',['-c','core.hooksPath=/dev/null','-c','core.attributesFile=/dev/null','-c','protocol.allow=never','-c','protocol.file.allow=always',...args],cwd);
-const inside=(a:string,b:string)=>{const p=relative(a,b);return p===''||(!p.startsWith('..'+ '/')&&p!=='..'&&!isAbsolute(p));};
+const inside=(parent:string,path:string)=>{
+  const rel=relative(parent,path);
+  return rel!=='..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+function child(parent:string,name:string) {
+  const path=resolve(parent,name);
+  if (isAbsolute(name) || path===parent || !inside(parent,path)) throw Error('Repair path escapes its directory');
+  return path;
+}
+async function directory(path:string) {
+  const stat=await lstat(path);
+  if (!stat.isDirectory() || await realpath(path)!==path) throw Error('Expected canonical repair directory');
+  return stat;
+}
+
+// Validate the complete destination, including its nearest existing ancestor,
+// before creating even an intermediate directory. No recursive mkdir through aliases.
+export async function prepareRepairState(repo:string,stateDir:string) {
+  const source=await realpath(repo);
+  await directory(source);
+  if (!stateDir || stateDir.split(sep).includes('..') || /[,"\x00-\x1f\x7f]/.test(stateDir)) throw Error('Invalid repair state path');
+  const state=resolve(stateDir);
+  if (/[,"\x00-\x1f\x7f]/.test(state) || inside(source,state) || inside(state,source)) throw Error('Use a separate private state directory');
+  const missing:string[]=[];
+  for(let path=state;;path=dirname(path)) {
+    try {await directory(path);break;}
+    catch(error) {
+      if ((error as NodeJS.ErrnoException).code!=='ENOENT' || path===dirname(path)) throw error;
+      missing.push(path);
+    }
+  }
+  for(const path of missing.reverse()) {
+    await directory(dirname(path));
+    await mkdir(path,{mode:0o700});
+    await directory(path);
+  }
+  const stat=await directory(state);
+  if ((stat.mode&0o077) || stat.uid!==process.getuid?.()) throw Error('Repair state must be private and owned by the operator');
+  return {source,state};
+}
+
+async function sourceFile(path:string,flags:number) {
+  if (await realpath(path)!==path || !(await lstat(path)).isFile()) throw Error('Expected canonical repair source file');
+  const file=await open(path,flags|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try {
+    const stat=await file.stat();
+    if (!stat.isFile() || stat.nlink!==1) throw Error('Expected singly linked regular repair source');
+    if (stat.size>1024*1024) throw Error('Oversized source');
+    return file;
+  } catch(error) {await file.close();throw error;}
+}
 
 // Preserve all bytes, including mixed line endings. No model-generated text is written
 // unless it is byte-for-byte the allowed deletion on the designated physical line.
@@ -34,23 +85,30 @@ export async function runLocal(repo:string, baseSha:string, branch:string, issue
   const worker=env.NIGHTOPS_TIRION_IMAGE, checks=env.NIGHTOPS_CHECK_IMAGE, network=env.NIGHTOPS_MODEL_NETWORK;
   for(const image of [worker,checks]) if(!image||!/^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/.test(image)) throw Error('Digest-pinned sandbox images required');
   if(!network||!/^nightops-model-[a-z0-9-]+$/.test(network)) throw Error('Dedicated internal model network required');
-  repo=await realpath(repo); await mkdir(stateDir,{recursive:true,mode:0o700}); stateDir=await realpath(stateDir);
-  if(inside(repo,stateDir)||inside(stateDir,repo)||stateDir.includes(',')) throw Error('Use a separate private state directory');
-  if((await lstat(stateDir)).mode&0o077) throw Error('Repair state must be private');
-  const root=join(stateDir,'repair-'+createHash('sha256').update(JSON.stringify([repo,branch])).digest('hex'));
+  const {source,state}=await prepareRepairState(repo,stateDir);
+  const root=child(state,'repair-'+createHash('sha256').update(JSON.stringify([source,branch])).digest('hex'));
   await mkdir(root,{mode:0o700}); // Atomic, never adopt or retry an ambiguous prior invocation.
-  const worktree=join(root,'checkout'), snapshot=join(root,'snapshot');
+  await directory(root);
+  const worktree=child(root,'checkout'), snapshot=child(root,'snapshot');
   const docker=(args:string[],ms?:number)=>dockerCommand('docker',args,root,ms);
   if((await docker(['network','inspect','--format','{{.Internal}}',network])).trim()!=='true') throw Error('Model network is not internal');
-  await git(root,'clone','--no-local','--no-checkout','--no-tags','--template=','--',repo,worktree);
+  await directory(root);
+  // Reserve the clone destination ourselves instead of letting Git use an existing path.
+  await mkdir(worktree,{mode:0o700});
+  await directory(worktree);
+  await git(root,'clone','--no-local','--no-checkout','--no-tags','--template=','--',source,worktree);
+  await directory(worktree);
   await git(worktree,'remote','remove','origin');
   if((await git(worktree,'rev-parse','--verify',baseSha+'^{commit}')).trim()!==baseSha) throw Error('Missing base commit');
   const tree=(await git(worktree,'ls-tree','-rz',baseSha)).split('\0').filter(Boolean);
   for(const entry of tree) if(!/^100(?:644|755) blob [a-f0-9]{40}\t[\w./@+-]+$/.test(entry)||entry.split('\t')[1].split('/').some(s=>['.git','.gitattributes'].includes(s.toLowerCase()))) throw Error('Unsupported repository tree');
   if(!tree.includes(`100644 blob ${(await git(worktree,'rev-parse',baseSha+':'+path)).trim()}\t${path}`)) throw Error('Not regular source');
   await git(worktree,'checkout','-b',branch,baseSha);
-  const file=join(worktree,path); if((await lstat(file)).size>1024*1024) throw Error('Oversized source');
-  const bytes=await readFile(file), target=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes).split('\n')[line!-1]?.replace(/\r$/,'');
+  const file=child(worktree,path);
+  const input=await sourceFile(file,constants.O_RDONLY);
+  let bytes:Buffer;
+  try {bytes=await input.readFile();} finally {await input.close();}
+  const target=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes).split('\n')[line!-1]?.replace(/\r$/,'');
   if(target===undefined||target.length>1000||/[\x00-\x08\x0b-\x1f\x7f]/.test(target)) throw Error('Invalid source line');
   const shape=/^[ \t]*;[ \t]*$/.test(target)?';':/;;[ \t]*$/.test(target)?'statement();;':null;
   if(shape===null) throw Error('Unsupported target line shape');
@@ -64,14 +122,30 @@ export async function runLocal(repo:string, baseSha:string, branch:string, issue
   if(answer!==shape.slice(0,-1)) throw Error('Invalid worker response');
   const index=target.lastIndexOf(';');
   const fixed=repairBytes(bytes,line,target.slice(0,index)+target.slice(index+1));
-  await writeFile(file,fixed); await git(worktree,'add','--',path);
+  // Revalidate after inference; do not follow a changed leaf or parent.
+  const output=await sourceFile(file,constants.O_RDWR);
+  try {
+    if (!(await output.readFile()).equals(bytes)) throw Error('Repair source changed before write');
+    const {bytesWritten}=await output.write(fixed,0,fixed.length,0);
+    if (bytesWritten!==fixed.length) throw Error('Incomplete repair write');
+    await output.truncate(fixed.length);
+  } finally {await output.close();}
+  await git(worktree,'add','--',path);
   if((await git(worktree,'diff','--cached','--name-only','-z',baseSha))!==path+'\0'||
     !(await git(worktree,'cat-file','blob',baseSha+':'+path)===bytes.toString())||
     (await git(worktree,'cat-file','blob',':'+path))!==fixed.toString()) throw Error('Unexpected staged change');
-  await mkdir(snapshot,{mode:0o755}); await git(worktree,'checkout-index','--all','--prefix='+snapshot+'/');
+  await directory(root);
+  await mkdir(snapshot,{mode:0o755});
+  await directory(snapshot);
+  await git(worktree,'checkout-index','--all','--prefix='+snapshot+'/');
   // Snapshot contains only tracked regular files. Permissions must allow anonymous reader.
+  await directory(snapshot);
   await chmod(snapshot,0o755);
-  for(const script of ['test','lint']) await sandbox(checks!,'none',['npm','--offline','run',script],true);
+  for(const script of ['test','lint']) {
+    await directory(snapshot);
+    await sandbox(checks!,'none',['npm','--offline','run',script],true);
+  }
+  await directory(worktree);
   await git(worktree,'-c','user.name=NightOps','-c','user.email=nightops@localhost','commit','--no-gpg-sign','-m','Remove one redundant semicolon');
   const sha=(await git(worktree,'rev-parse','HEAD')).trim();
   return {sha,worktree};

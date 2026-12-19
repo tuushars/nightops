@@ -1,12 +1,13 @@
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { repairLocal } from '../repair-local.ts';
 
-if (!(process.argv.length===3 || (process.argv.length===4 && process.argv[2]==='--prepare-only')) || !['--prepare-only','--run'].includes(process.argv[2])) throw Error('Specify --prepare-only [NEW_DIRECTORY] or --run');
-const root = process.argv[3] ?? mkdtempSync(join(tmpdir(), 'nightops-demo-'));
-if(process.argv[3]) mkdirSync(root,{mode:0o700}); // never populate an existing directory
+const mode = process.argv[2];
+if (process.argv.length !== 3 || (mode !== '--prepare-only' && mode !== '--run')) throw Error('Specify --prepare-only or --run; custom paths are not accepted');
+// All repo, state, and checkout paths descend from a fresh OS-allocated directory.
+const root = mkdtempSync(join(realpathSync(tmpdir()), 'nightops-demo-'));
 console.log('Disposable demo directory:', root);
 const repo = join(root, 'target');
 mkdirSync(join(repo,'src'), {recursive:true});
@@ -34,7 +35,7 @@ else assert.doesNotMatch(readFileSync(new URL('./src/value.js',import.meta.url),
 `);
 git('init','--template=','-b','main','--object-format=sha1'); git('add','.');
 git('-c','user.name=NightOps Demo','-c','user.email=demo@localhost','commit','--no-gpg-sign','-m','Disposable fixture');
-if(process.argv[2]==='--run') {
+if(mode==='--run') {
   const result = await repairLocal(repo, git('rev-parse','HEAD'), 'nightops/'+'d'.repeat(32), {issueId:'demo',rule:'javascript:S1116',path:'src/value.js',line:3,decision:'candidate',reason:'synthetic fixture'}, join(root,'state'), process.env);
   console.log(JSON.stringify(result));
 }

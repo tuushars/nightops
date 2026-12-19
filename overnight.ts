@@ -6,9 +6,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 export type Schedule = { label:string; mode:'dry-run'|'repair'; target:string[]; interval:number; duration:number };
 type Clock = {now:()=>number; wait:(ms:number)=>Promise<unknown>};
+const systemClock: Clock = {now:()=>Date.now(),wait:sleep};
 const utc=(ms:number)=>new Date(ms).toISOString();
 const hash=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
-export async function overnight(root:string, config:Schedule, scan:(label:string)=>Promise<unknown>, clock:Clock={now:Date.now,wait:sleep}) {
+export async function overnight(root:string, config:Schedule, scan:(label:string)=>Promise<unknown>, clock:Clock=systemClock) {
   const {label,interval,duration}=config;
   if (!/^[\w-]{1,64}$/.test(label) || ![interval,duration].every(n=>Number.isSafeInteger(n)&&n>=1&&n<=604800) || interval>duration || duration/interval>10000) throw Error('Invalid schedule');
   const id=hash([config.mode,config.target,label]);
