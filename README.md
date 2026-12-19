@@ -22,6 +22,8 @@ Find JSON output and the Omega journal under `runs/dry-run/<run-id>/`. The run I
 
 For analysis of NightOps itself, configure its own authorized SonarQube Cloud project for CI-based analysis rather than automatic analysis. Set repository variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` and an Actions secret `SONAR_TOKEN` with analysis permission for that project. This is separate from the CLI's read-only demo-project token. The `sonar` job waits up to five minutes for the configured quality gate; require the check on `main` before accepting repairs. No remote configuration is performed by setup.
 
+Run `npm run test:coverage` from the repository root with Node.js 22.18 or newer to run the full suite and write `coverage/lcov.info`. Node's test runner produces the LCOV directly from V8 execution data. CI uploads that file from the test job and downloads it into `coverage/` before the Sonar scan. The file is ignored by Git; the scanner reads it via `sonar.javascript.lcov.reportPaths`. Local coverage is not the Sonar new-code score, which is calculated during analysis against the project's new-code baseline.
+
 ## Implementation plan and evidence boundaries
 
 1. **Phase 1 (here):** real read-only scan → conservative decisions → durable JSON report. The published Omega core epoch runner and journal handle checkpoints. The SDK and memory packages are installed; no model or vector store is needed for deterministic triage. See the [official Omega cookbook](https://docs.futureagi.com/docs/omega/cookbook/), particularly recipes 39, 41, 45, 46 and 52.

@@ -7,7 +7,8 @@
     "overnight": "node --env-file-if-exists=.env overnight-cli.ts",
     "repair": "node --env-file-if-exists=.env repair-cli.ts",
     "start": "node --env-file-if-exists=.env cli.ts",
-    "test": "node --test *.test.ts"
+    "test": "node --test *.test.ts",
+    "test:coverage": "mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info *.test.ts"
   },
   "keywords": [],
   "author": "",

@@ -18,7 +18,13 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - run: npm test
+      - run: npm run test:coverage
+      - name: Upload LCOV report
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightops-lcov
+          path: coverage/lcov.info
+          if-no-files-found: error
   sonar:
     needs: test
     runs-on: ubuntu-latest
@@ -28,6 +34,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Download LCOV report
+        uses: actions/download-artifact@v4
+        with:
+          name: nightops-lcov
+          path: coverage
+      - name: Validate LCOV report is present
+        run: test -s coverage/lcov.info
       - name: Validate SonarQube Cloud configuration
         shell: bash
         env:
