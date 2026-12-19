@@ -5,6 +5,12 @@ export type Decision = {
 };
 const endpoint = 'https://sonarcloud.io';
 const size = 100, maxIssues = 1000;
+export function repairKind(rule:string|null,path:string) {
+  const language = path.endsWith('.ts') ? 'typescript' : 'javascript';
+  if (rule === `${language}:S1116`) return 'redundant-semicolon';
+  if (rule === `${language}:S7773`) return 'global-nan';
+  return null;
+}
 function record(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null && !Array.isArray(x);
 }
@@ -19,10 +25,13 @@ function classify(x: unknown, project: string): Decision {
   const path = token(raw, /^[A-Za-z0-9_.\/-]+$/, 240) && raw.split('/').every(s => /^[A-Za-z0-9_]/.test(s)) ? raw : null;
   const line = typeof x.line === 'number' && Number.isSafeInteger(x.line) && x.line > 0 ? x.line : null;
   const decision: Decision = {issueId:x.key, rule, path, line, decision:'defer', reason:'rule-not-allowlisted'};
-  // Only redundant semicolons in ordinary JS/TS source, never tests, tooling or protected areas.
+  // Allowlisted rules in ordinary JS/TS source only; local validation checks the exact edit.
   if (!path || !line || !/^src\/(?:[\w-]+\/)*[\w-]+\.(?:js|ts)$/.test(path) || /auth|secur|crypt|secret|token|passw|payment|billing|migrat|deploy|config|vendor|generated|script|test|admin|permission|session|credential|policy|signing/i.test(path)) decision.reason = 'outside-safe-source';
   else if (x.status !== 'OPEN' || x.resolution != null || x.type !== 'CODE_SMELL' || !['MINOR','INFO'].includes(String(typeof x.severity === 'string' ? x.severity : '')) || !Array.isArray(x.tags) || x.tags.some(t => typeof t !== 'string' || /secur|cwe|owasp|cert/i.test(t))) decision.reason = 'issue-not-low-risk';
-  else if (rule === (path.endsWith('.ts') ? 'typescript:S1116' : 'javascript:S1116')) return {...decision, decision:'candidate', reason:'redundant-semicolon'};
+  else {
+    const kind=repairKind(rule,path);
+    if (kind) return {...decision,decision:'candidate',reason:kind};
+  }
   return decision;
 }
 async function payload(url: URL, secret: string): Promise<unknown> {

@@ -40,6 +40,29 @@ for (const [label,record,ok] of [
   if(ok) assert.deepEqual(await pending,{analysisId:'analysis'});else await assert.rejects(pending);
   assert.equal(reads,ok?3:2);
 });
+test('S7773 requires the same branch issue and rule in addition to an OK gate',async t=>{
+  const nan={...issue,rule:'typescript:S7773'};
+  const record={...fixed,branch,rule:nan.rule};
+  let resolved=record;
+  t.mock.method(globalThis,'fetch',async (url:URL)=>{
+    if(url.pathname.endsWith('/project_analyses/search')) {
+      assert.equal(url.searchParams.get('branch'),branch);
+      return Response.json(analysis);
+    }
+    if(url.pathname.endsWith('/qualitygates/project_status')) {
+      assert.equal(url.searchParams.get('analysisId'),'analysis');
+      return Response.json(gate);
+    }
+    assert.equal(url.pathname,'/api/issues/search');
+    assert.equal(url.searchParams.get('branch'),branch);
+    assert.equal(url.searchParams.get('issues'),nan.issueId);
+    return Response.json(result(url.searchParams.get('resolved')==='true'?resolved:{...record,status:'OPEN',resolution:null,closeDate:null}));
+  });
+  assert.deepEqual(await verifyBranchBaseline(env,branch,sha,nan),{analysisId:'analysis'});
+  assert.deepEqual(await verifySonar(env,branch,sha,nan),{analysisId:'analysis'});
+  resolved={...record,rule:'typescript:S1116'};
+  await assert.rejects(verifySonar(env,branch,sha,nan),/Branch issue identity mismatch/);
+});
 test('malformed analysis timestamp is rejected before consulting the gate',async t=>{
   const fetch=t.mock.method(globalThis,'fetch',async()=>Response.json({analyses:[{...analysis.analyses[0],date:null}]}));
   await assert.rejects(verifySonar(env,branch,sha,issue),/Invalid analysis record/);

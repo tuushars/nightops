@@ -23,6 +23,15 @@ test('defer unsafe, ambiguous and out-of-scope issues',async t=>{
   t.mock.method(globalThis,'fetch',()=>Response.json(page(changes.map((c,i)=>({...issue,...c,key:String(i)})))));
   const results=await scan(env); assert.equal(results.length,changes.length); assert.ok(results.every(r=>r.decision==='defer'));
 });
+test('S7773 is a candidate only with matching language, safe source, and low-risk issue metadata', async t=>{
+  const row={...issue,rule:'typescript:S7773'};
+  const entries=[row,{...row,rule:'javascript:S7773',component:'demo:src/read.js'},
+    {...row,rule:'javascript:S7773'},{...row,component:'demo:src/auth.ts'},{...row,tags:['security']},{...row,line:null}];
+  t.mock.method(globalThis,'fetch',()=>Response.json(page(entries.map((entry,i)=>({...entry,key:`issue-${i}`})))));
+  const decisions=await scan(env);
+  assert.deepEqual(decisions.slice(0,2).map(d=>[d.decision,d.reason]),[['candidate','global-nan'],['candidate','global-nan']]);
+  assert.ok(decisions.slice(2).every(d=>d.decision==='defer'));
+});
 test('empty and multipage scans retain identities',async t=>{
   const rows=Array.from({length:101},(_,i)=>({...issue,key:String(i)}));
   const f=t.mock.method(globalThis,'fetch',(url:URL)=>url.searchParams.get('p')==='1'?Response.json(page(rows.slice(0,100),101)):Response.json(page(rows.slice(100),101,2)));
