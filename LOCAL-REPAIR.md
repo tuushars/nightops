@@ -55,8 +55,11 @@ The fixture parses signed millimetre readings and returns a missing-value sentin
 Use a trusted installed Tirion CLI on `PATH` and a reviewed, already-running Ollama service at `127.0.0.1:11434` with an installed local model. The demo does not download anything or start a service.
 
 ```sh
-NIGHTOPS_DEMO_MODEL='<installed-local-model>' node setup/disposable-demo.ts --run-host
+NIGHTOPS_HOST_TIRION_BIN='/absolute/path/to/tirion' \
+  NIGHTOPS_DEMO_MODEL='<installed-local-model>' node setup/disposable-demo.ts --run-host
 ```
+
+Use the absolute path to your trusted Tirion installation. Symlinks are resolved; the target must be a regular executable owned by you or root and not writable by group or others. The preview does not search your shell’s `PATH`; Tirion receives only `/usr/bin:/bin:/usr/sbin:/sbin`.
 
 This only accepts the bundled measurement fixture, never a target path, and never replaces the production Docker worker. Tirion starts in a fresh empty working directory with a temporary HOME and Tirion home, a loopback-only provider (`TIRION_OFFLINE=1`), hooks disabled, and no configured MCP servers or plugins. The launch does not read or edit your Tirion settings or inherit shell credentials. It refuses a temporary directory inside a Git repository or under a shared Tirion settings file. `--hooks-config` and `--mcp-config` add entries rather than suppressing configured entries. The CLI denies all tools and subagents and requires `--shell-sandbox required`; this flag is a requirement for shell commands, **not** whole-process isolation like Docker. The only task prompt is the fixed synthetic statement; the model never gets the fixture checkout.
 

@@ -76,7 +76,7 @@ test('host preview refuses inherited repository context and shared configuration
 test('fixture host uses a fresh config and the exact tool-free contract; bad answers produce no preview',async t=>{
   const tmp=await mkdtemp(join(tmpdir(),'nightops-host-test-'));t.after(()=>rm(tmp,{recursive:true,force:true}));
   const bin=join(tmp,'bin');await mkdir(bin);
-  const shim=join(bin,'tirion');
+  const shim=join(bin,'configured-tirion');
   await writeFile(shim,`#!/bin/sh
 exec '${process.execPath.replaceAll("'","'\\''")}' --input-type=module -e '
 import assert from "node:assert/strict";
@@ -84,6 +84,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 assert.deepEqual(readdirSync("."), []);
 assert.equal(process.env.TIRION_OFFLINE, "1");
+assert.equal(process.env.PATH, "/usr/bin:/bin:/usr/sbin:/sbin");
 assert.equal(process.env.SONAR_TOKEN, undefined);
 assert.equal(process.env.GITHUB_TOKEN, undefined);
 assert.equal(process.env.TIRION_HOME, join(process.env.HOME, ".tirion"));
@@ -104,7 +105,17 @@ assert.doesNotMatch(value("--prompt"), /measurement|secret-placeholder|target/);
 process.stdout.write(readFileSync(join(process.env.TMPDIR,"..","..","bin","reply"),"utf8"));
 ' -- "$@"
 `,{mode:0o700});
-  const env={PATH:bin+':'+process.env.PATH,NIGHTOPS_DEMO_MODEL:'test-model',SONAR_TOKEN:'secret-placeholder',GITHUB_TOKEN:'secret-placeholder'};
+  const env={NIGHTOPS_HOST_TIRION_BIN:shim,PATH:bin,NIGHTOPS_DEMO_MODEL:'test-model',SONAR_TOKEN:'secret-placeholder',GITHUB_TOKEN:'secret-placeholder'};
+  for(const binary of ['', 'tirion', bin, join(bin,'absent')]) {
+    const result=invokeDemo(tmp,['--run-host'],{...env,NIGHTOPS_HOST_TIRION_BIN:binary});
+    assert.equal(result.status,1);
+    assert.deepEqual(await readdir(tmp),['bin']);
+  }
+  for(const model of ['local model','local\n','local:CLOUD']) {
+    const result=invokeDemo(tmp,['--run-host'],{...env,NIGHTOPS_DEMO_MODEL:model});
+    assert.match(result.stderr,/installed local Ollama model/);
+    assert.deepEqual(await readdir(tmp),['bin']);
+  }
   for(const good of [true,false]) {
     await writeFile(join(bin,'reply'),JSON.stringify(good?'return Number.NaN;':'return undefined;'));
     const result=invokeDemo(tmp,['--run-host'],env);
